@@ -1,5 +1,7 @@
 // src/lib/contacted-leads-storage.ts
 import type { ContactedLead } from './types';
+// TODO (migración): cuando los componentes usen user-data-service (async),
+// podemos delegar aquí. Por ahora, no rompemos la UI.
 
 const KEY = 'leadflow-contacted-leads';
 
@@ -24,12 +26,17 @@ function sanitize(items: any[]): ContactedLead[] {
 }
 
 export const contactedLeadsStorage = {
-  get(): ContactedLead[] {
-    if (typeof window === 'undefined') return [];
-    const raw = localStorage.getItem(KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return sanitize(parsed);
-  },
+    get(): ContactedLead[] {
+        if (typeof window === 'undefined') return [];
+        try {
+          const raw = localStorage.getItem(KEY);
+          const parsed = raw ? JSON.parse(raw) : [];
+          return sanitize(parsed);
+        } catch (e:any) {
+          console.warn('[contacted-leads] fallback localStorage en uso', e?.message);
+          return [];
+        }
+      },
   findByLeadId(leadId: string): ContactedLead | null {
     const all = this.get();
     const id = (leadId || '').trim().toLowerCase();

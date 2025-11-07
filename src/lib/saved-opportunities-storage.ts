@@ -1,15 +1,26 @@
 import type { JobOpportunity } from './types';
+import { getAuth } from 'firebase/auth';
+import * as cloud from './user-data-service';
 
 const KEY_OPPS = 'leadflow-saved-opportunities';
 
 function getOpps(): JobOpportunity[] {
-  if (typeof window === 'undefined') return [];
-  const raw = localStorage.getItem(KEY_OPPS);
-  return raw ? JSON.parse(raw) as JobOpportunity[] : [];
-}
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem(KEY_OPPS);
+      return raw ? JSON.parse(raw) as JobOpportunity[] : [];
+    } catch (e:any) {
+      console.warn('[saved-opps] fallback localStorage en uso', e?.message);
+      return [];
+    }
+  }
 
 function setOpps(opps: JobOpportunity[]) {
   if (typeof window === 'undefined') return;
+  if (getAuth().currentUser) {
+    console.warn('[saved-opps] set(): sesión activa → usa user-data-service.setSavedOpps()');
+    return;
+  }
   localStorage.setItem(KEY_OPPS, JSON.stringify(opps));
 }
 

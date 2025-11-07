@@ -51,7 +51,8 @@ export interface Lead {
   emailEnrichment?: {
     enriched: boolean;
     enrichedAt?: string;
-    source?: 'original' | 'anymail_finder';
+    // Permitimos string para compatibilidad con datos históricos u otras fuentes.
+    source?: 'original' | 'anymail_finder' | string;
     confidence?: number;
     creditsUsed?: number;
   };

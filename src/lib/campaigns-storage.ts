@@ -1,5 +1,7 @@
 // src/lib/campaigns-storage.ts
 import { contactedLeadsStorage } from './contacted-leads-storage';
+import { getAuth } from 'firebase/auth';
+import * as cloud from './user-data-service';
 
 export type CampaignStepAttachment = {
   name: string;
@@ -45,7 +47,7 @@ function sanitize(items: any[]): Campaign[] {
       offsetDays: Number.isFinite(+s.offsetDays) ? Number(s.offsetDays) : 0,
       subject: String(s.subject || s.subjectTemplate ||''),
       bodyHtml: String(s.bodyHtml || s.bodyTemplate || ''),
-      attachments: Array.isArray(s.attachments) ? s.attachments.map((a) => ({
+      attachments: Array.isArray(s.attachments) ? s.attachments.map((a: any) => ({
         name: String(a.name || 'file'),
         contentBytes: String(a.contentBytes || ''),
         contentType: a.contentType ? String(a.contentType) : undefined,
@@ -57,14 +59,23 @@ function sanitize(items: any[]): Campaign[] {
 }
 
 export const campaignsStorage = {
-  get(): Campaign[] {
-    if (typeof window === 'undefined') return [];
-    const raw = localStorage.getItem(KEY);
-    const list = raw ? JSON.parse(raw) : [];
-    return sanitize(list);
-  },
+    get(): Campaign[] {
+        if (typeof window === 'undefined') return [];
+        try {
+          const raw = localStorage.getItem(KEY);
+          const list = raw ? JSON.parse(raw) : [];
+          return sanitize(list);
+        } catch (e:any) {
+          console.warn('[campaigns] fallback localStorage en uso', e?.message);
+          return [];
+        }
+      },
   set(items: Campaign[]) {
     if (typeof window === 'undefined') return;
+    if (getAuth().currentUser) {
+      console.warn('[campaigns] set(): usa user-data-service.upsertCampaign() por item');
+      return;
+    }
     localStorage.setItem(KEY, JSON.stringify(items));
   },
   add(input: Omit<Campaign, 'id' | 'createdAt' | 'updatedAt' | 'isPaused' | 'sentRecords'> & { id?: string }) {

@@ -5,12 +5,13 @@ const STORAGE_KEY = 'anton_ia_saved_leads';
 
 export function getSavedLeads(): Lead[] {
   if (typeof window === 'undefined') return [];
-  
+
   try {
+    // ✅ NO lanzar Error aquí: permitir que /login cargue sin romper la app
     const saved = localStorage.getItem(STORAGE_KEY);
     return saved ? JSON.parse(saved) : [];
   } catch (error) {
-    console.error('Error loading saved leads:', error);
+    console.warn('getSavedLeads() fallback localStorage:', (error as any)?.message);
     return [];
   }
 }
@@ -58,7 +59,7 @@ export function updateLeadEmail(leadId: string, email: string, enrichmentData: a
       emailEnrichment: {
         enriched: true,
         enrichedAt: new Date().toISOString(),
-        source: 'anymail_finder',
+        source: 'anymail_finder' as const,
         confidence: enrichmentData.confidence,
         creditsUsed: enrichmentData.credits_used
       }
