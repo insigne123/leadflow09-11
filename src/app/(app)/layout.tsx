@@ -1,14 +1,18 @@
+// src/app/(app)/layout.tsx
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useAuth } from '@/contexts/auth-context';
 import { useRouter } from 'next/navigation';
+import { useAuth } from '@/contexts/auth-context';
 
-// Importa shims NOMBRADOS (evita el error "is not a function")
+// Shims nombrados del data service
 import {
   migrateLocalToCloudIfNeeded,
   syncCloudDownToLocal,
 } from '@/lib/user-data-service';
+
+// Ajusta la ruta si tu AppShell está en otro lugar (p. ej. '@/components/app-shell')
+import AppShell from '@/components/AppShell';
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, authReady } = useAuth();
@@ -20,18 +24,20 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
     async function boot() {
       if (!authReady) return;
+
       if (!user) {
-        // sin sesión: no bloquear, renderizamos children (rutas públicas/redirects)
-        if (alive) setHydrated(true);
+        try {
+          router.replace('/login');
+        } finally {
+          if (alive) setHydrated(true);
+        }
         return;
       }
+
       try {
-        console.log('[layout] usuario autenticado:', user.uid);
-        // 1) Migración local → nube (solo primera vez por UID/navegador)
         await migrateLocalToCloudIfNeeded().catch((e) =>
           console.warn('[auth] migrate fallo:', e?.message || e),
         );
-        // 2) Downsync nube → local (hidrata storages para UI legacy)
         await syncCloudDownToLocal().catch((e) =>
           console.warn('[auth] downsync fallo:', e?.message || e),
         );
@@ -40,14 +46,22 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       }
     }
 
-    boot();
-    return () => { alive = false; };
-  }, [authReady, user]);
+    void boot();
+    return () => {
+      alive = false;
+    };
+    // Mantener tamaño/orden CONSTANTE de deps para evitar warning de Fast Refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authReady, user?.uid]);
 
-  // Hasta no hidratar, evita que la UI lea localStorage vacío
   if (!hydrated) {
     return <div className="p-6 text-sm opacity-70">Inicializando datos…</div>;
   }
 
+  if (user) {
+    return <AppShell>{children}</AppShell>;
+  }
+
+  // Fallback mínimo sin sesión (normalmente se redirige arriba)
   return <>{children}</>;
 }

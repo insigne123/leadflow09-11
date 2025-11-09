@@ -12,7 +12,7 @@ import {
   type LeadResearchReport,
   type StyleProfile,
 } from '@/lib/types';
-import { removeEnrichedLeadById, getEnrichedLeads as enrichedLeadsStorageGet } from '@/lib/enriched-leads-storage';
+import { enrichedLeadsStorage } from '@/lib/enriched-leads-storage';
 import { getLeadReports, findReportForLead } from '@/lib/lead-research-storage';
 import { styleProfilesStorage } from '@/lib/style-profiles-storage';
 import { toast } from '@/hooks/use-toast';
@@ -26,23 +26,38 @@ export default function EnrichedLeadsClient() {
   const [styleProfiles, setStyleProfiles] = useState<StyleProfile[]>([]);
   const [openReport, setOpenReport] = useState<LeadResearchReport | null>(null);
 
-  // Carga inicial (cliente-side)
+  // Carga inicial (cliente-side, async-safe)
   useEffect(() => {
-    const leads = enrichedLeadsStorageGet().map((e) => ({ ...e, selected: false }));
-    const patched = leads.map(l => {
-        if (!l.id && l.email) l.id = l.email;
-        return l;
-    });
-    setEnriched(patched);
-    setReports(getLeadReports());
-    setStyleProfiles(styleProfilesStorage.list());
+    let alive = true;
+    (async () => {
+      try {
+        const raw = await Promise.resolve(enrichedLeadsStorage.get());
+        const leads = (Array.isArray(raw) ? raw : []).map((e: EnrichedLead) => ({ ...e, selected: false }));
+        const patched = leads.map((l: any) => {
+          if (!l.id && l.email) l.id = l.email;
+          return l;
+        });
+        if (alive) {
+          setEnriched(patched);
+          setReports(getLeadReports());
+          setStyleProfiles(styleProfilesStorage.list());
+        }
+      } catch (e) {
+        console.warn('[enriched/leads] load failed:', (e as any)?.message);
+        if (alive) setEnriched([]);
+      }
+    })();
+    return () => { alive = false; };
   }, []);
 
   // 🔄 Refrescar si otro tab/página (compose) modifica el localStorage
   useEffect(() => {
-    function onStorage(ev: StorageEvent) {
+    const onStorage = (ev: StorageEvent) => {
       if (ev.key === 'leadflow-enriched-leads') {
-        setEnriched(enrichedLeadsStorageGet());
+        enrichedLeadsStorage.get().then(raw => {
+          const leads = (Array.isArray(raw) ? raw : []).map(e => ({...e, selected: false}));
+          setEnriched(leads);
+        });
       }
     }
     window.addEventListener('storage', onStorage);
@@ -76,12 +91,11 @@ export default function EnrichedLeadsClient() {
   const selectedCount = useMemo(() => enriched.filter((e) => e.selected).length, [enriched]);
   const allSelected = useMemo(() => selectedCount > 0 && selectedCount === enriched.length, [selectedCount, enriched]);
 
-  function handleRemoveSelected() {
-    const toRemove = enriched.filter((e) => e.selected);
-    toRemove.forEach((e) => removeEnrichedLeadById(e.id));
+  async function handleRemoveSelected() {
     const remaining = enriched.filter((e) => !e.selected);
+    await enrichedLeadsStorage.set(remaining);
     setEnriched(remaining);
-    toast({ title: `${toRemove.length} lead(s) eliminados` });
+    toast({ title: `${selectedCount} lead(s) eliminados` });
   }
 
   const selectedIds = useMemo(

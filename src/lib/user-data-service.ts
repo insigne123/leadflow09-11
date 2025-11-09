@@ -1,9 +1,15 @@
 // src/lib/user-data-service.ts
 // Firestore: users/{uid}/{collection}/{doc}
 'use client';
+
 import { auth, db } from '@/lib/firebase.client';
 import {
-  collection, doc, getDocs, setDoc, writeBatch, serverTimestamp,
+  collection,
+  doc,
+  getDocs,
+  setDoc,
+  writeBatch,
+  serverTimestamp,
 } from 'firebase/firestore';
 import { USER_DATA_REGISTRY, type DatasetKey, isKnownLocalKey } from './user-data-registry';
 
@@ -11,7 +17,11 @@ type AnyItem = { id?: string; [k: string]: any };
 
 function parseJSON<T>(raw: string | null): T[] {
   if (!raw) return [];
-  try { return JSON.parse(raw) as T[]; } catch { return []; }
+  try {
+    return JSON.parse(raw) as T[];
+  } catch {
+    return [];
+  }
 }
 
 function ensureUid(): string {
@@ -25,7 +35,7 @@ async function initializeUserDocument(uid: string) {
   await setDoc(
     userDocRef,
     { _createdAt: serverTimestamp(), _lastLogin: serverTimestamp() },
-    { merge: true }
+    { merge: true },
   );
 }
 
@@ -57,22 +67,26 @@ function writeLocal<T>(name: DatasetKey, items: T[]) {
 async function listCloud<T>(name: DatasetKey, uid: string): Promise<T[]> {
   const reg = USER_DATA_REGISTRY[name];
   const snap = await getDocs(collection(db, 'users', uid, reg.subcollection));
-  return snap.docs.map(d => d.data() as T);
+  return snap.docs.map((d) => d.data() as T);
 }
 
 async function replaceAllCloud<T extends AnyItem>(name: DatasetKey, uid: string, items: T[]) {
   const reg = USER_DATA_REGISTRY[name];
   const colRef = collection(db, 'users', uid, reg.subcollection);
   const batch = writeBatch(db);
-  for (const it of (items || [])) {
+  for (const it of items || []) {
     const id = (it.id || crypto.randomUUID()).toString();
-    batch.set(doc(colRef, id), { ...it, id, _updatedAt: serverTimestamp() }, { merge: true });
+    batch.set(
+      doc(colRef, id),
+      { ...it, id, _updatedAt: serverTimestamp() },
+      { merge: true },
+    );
   }
   await batch.commit();
 }
 
 const MIGRATION_FLAG = 'lf_migrated_v1';
-const MIGRATION_UID  = 'lf_migrated_uid';
+const MIGRATION_UID = 'lf_migrated_uid';
 
 export const userDataService = {
   async getAll<T>(name: DatasetKey): Promise<T[]> {
@@ -90,8 +104,8 @@ export const userDataService = {
   async upsert<T extends AnyItem>(name: DatasetKey, item: T): Promise<void> {
     const uid = ensureUid();
     const current = await listCloud<T>(name, uid);
-    const idx = (current as AnyItem[]).findIndex(x => String(x.id) === String((item as AnyItem).id));
-    const next = [...current];
+    const idx = (current as AnyItem[]).findIndex((x) => String(x.id) === String((item as AnyItem).id));
+    const next = [...current] as AnyItem[];
     if (idx >= 0) next[idx] = { ...(current[idx] as any), ...item };
     else next.push(item);
     await replaceAllCloud<T>(name, uid, next as any);
@@ -104,7 +118,6 @@ export const userDataService = {
     if (!uid) return;
     await initializeUserDocument(uid);
 
-    // 🔁 Sincroniza TODAS las colecciones conocidas
     const names = Object.keys(USER_DATA_REGISTRY) as DatasetKey[];
     for (const name of names) {
       const cloud = await listCloud<any>(name, uid);
@@ -118,10 +131,12 @@ export const userDataService = {
     const uid = ensureUid();
 
     // Si el UID cambió en este navegador, permite migrar de nuevo
-    const lastUid = typeof window !== 'undefined' ? localStorage.getItem(MIGRATION_UID) : null;
-    if (typeof window !== 'undefined' && lastUid !== uid) {
-      localStorage.removeItem(MIGRATION_FLAG);
-      localStorage.setItem(MIGRATION_UID, uid);
+    if (typeof window !== 'undefined') {
+      const lastUid = localStorage.getItem(MIGRATION_UID);
+      if (lastUid !== uid) {
+        localStorage.removeItem(MIGRATION_FLAG);
+        localStorage.setItem(MIGRATION_UID, uid);
+      }
     }
 
     if (typeof window !== 'undefined' && localStorage.getItem(MIGRATION_FLAG) === '1') {
@@ -132,7 +147,7 @@ export const userDataService = {
     console.log('[MIGRATE] Iniciando migración local→nube. UID:', uid);
     await initializeUserDocument(uid);
 
-    // Warn si hay claves "sheets" u otras no registradas
+    // Warn si hay claves raras (ej.: "sheets")
     if (typeof window !== 'undefined') {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i) as string;
@@ -142,7 +157,6 @@ export const userDataService = {
       }
     }
 
-    // Sube TODAS las colecciones conocidas
     const names = Object.keys(USER_DATA_REGISTRY) as DatasetKey[];
     for (const name of names) {
       const items = readLocalRaw<any>(name);
@@ -150,7 +164,8 @@ export const userDataService = {
         try {
           console.log(`[MIGRATE] ${name}: subiendo ${items.length} item(s)…`);
           await replaceAllCloud<any>(name, uid, items);
-        } catch (err)          console.error(`[MIGRATE] error subiendo ${name}:`, err);
+        } catch (err) {
+          console.error(`[MIGRATE] error subiendo ${name}:`, err);
         }
       } else {
         console.log(`[MIGRATE] ${name}: sin datos locales.`);
@@ -167,7 +182,6 @@ export const userDataService = {
 // -------------------------------
 // 🔁 Shims de compatibilidad (legacy)
 // -------------------------------
-// 1) Como EXPORTS NOMBRADOS (import { getEnrichedLeads } from './user-data-service')
 export async function getEnrichedLeads<T = any>() {
   return await userDataService.getAll<T>('enrichedLeads');
 }
@@ -186,8 +200,10 @@ export async function getCampaigns<T = any>() {
 export async function getSavedOpps<T = any>() {
   return await userDataService.getAll<T>('savedOpportunities');
 }
+// alias por typo histórico
+export const getEnrichedleads = getEnrichedLeads;
 
-// 🔹 NUEVO: shims nombrados para layout y vistas legacy
+// shims nombrados usados por el layout
 export async function syncCloudDownToLocal() {
   return await userDataService.syncCloudDownToLocal();
 }
@@ -195,16 +211,12 @@ export async function migrateLocalToCloudIfNeeded() {
   return await userDataService.migrateLocalToCloudIfNeeded();
 }
 
-// 2) Aliases para posibles typos/historias (visto en consola: getEnrichedleads)
-export const getEnrichedleads = getEnrichedLeads;
-
-// 3) Como MÉTODOS dentro del objeto (import * as cloud from './user-data-service'; cloud.userDataService.getContactedLeads())
-(userDataService as any).getEnrichedLeads = getEnrichedLeads;
-(userDataService as any).getContactedLeads = getContactedLeads;
-(userDataService as any).getSavedOpportunities = getSavedOpportunities;
-(userDataService as any).getSavedOpps = getSavedOpps;
-(userDataService as any).getCompanyTargets = getCompanyTargets;
-(userDataService as any).getCampaigns = getCampaigns;
-// 🔹 Alias en el objeto por si lo llaman como método
-(userDataService as any).syncCloudDownToLocal = userDataService.syncCloudDownToLocal;
-(userDataService as any).migrateLocalToCloudIfNeeded = userDataService.migrateLocalToCloudIfNeeded;
+// alias como métodos en el objeto para imports tipo "import * as cloud ..."
+;(userDataService as any).getEnrichedLeads = getEnrichedLeads;
+;(userDataService as any).getContactedLeads = getContactedLeads;
+;(userDataService as any).getSavedOpportunities = getSavedOpportunities;
+;(userDataService as any).getSavedOpps = getSavedOpps;
+;(userDataService as any).getCompanyTargets = getCompanyTargets;
+;(userDataService as any).getCampaigns = getCampaigns;
+;(userDataService as any).syncCloudDownToLocal = userDataService.syncCloudDownToLocal;
+;(userDataService as any).migrateLocalToCloudIfNeeded = userDataService.migrateLocalToCloudIfNeeded;
