@@ -2,8 +2,9 @@
 import type { ContactedLead } from './types';
 import { getAuth } from 'firebase/auth';
 import { userDataService } from './user-data-service';
+import { USER_DATA_REGISTRY } from './user-data-registry';
 
-const KEY = 'leadflow-contacted-leads';
+const KEY = USER_DATA_REGISTRY.contactedLeads.lsKey;
 
 function sanitize(items: any[]): ContactedLead[] {
   return (items || []).map((x) => {

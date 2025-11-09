@@ -1,7 +1,8 @@
 // src/lib/campaigns-storage.ts
-import { contactedLeadsStorage } from './contacted-leads-storage';
 import { getAuth } from 'firebase/auth';
-import * as cloud from './user-data-service';
+import { userDataService } from './user-data-service';
+import { USER_DATA_REGISTRY } from './user-data-registry';
+
 
 export type CampaignStepAttachment = {
   name: string;
@@ -30,7 +31,7 @@ export type Campaign = {
   sentRecords: Record<string, { lastStepIdx: number; lastSentAt: string }>;
 };
 
-const KEY = 'leadflow-campaigns/v1';
+const KEY = USER_DATA_REGISTRY.campaigns.lsKey;
 
 function nowIso() { return new Date().toISOString(); }
 
@@ -72,11 +73,12 @@ export const campaignsStorage = {
       },
   set(items: Campaign[]) {
     if (typeof window === 'undefined') return;
-    if (getAuth().currentUser) {
-      console.warn('[campaigns] set(): usa user-data-service.upsertCampaign() por item');
-      return;
-    }
     localStorage.setItem(KEY, JSON.stringify(items));
+    const u = getAuth().currentUser;
+    if (u) {
+      // espejo cloud completo (setAll); si prefieres upsert granular, implementar por item
+      void userDataService.setAll<Campaign>('campaigns', items as any);
+    }
   },
   add(input: Omit<Campaign, 'id' | 'createdAt' | 'updatedAt' | 'isPaused' | 'sentRecords'> & { id?: string }) {
     const all = this.get();

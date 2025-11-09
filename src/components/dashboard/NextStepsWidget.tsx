@@ -1,105 +1,111 @@
-
-// src/components/dashboard/NextStepsWidget.tsx
 'use client';
 
-import { useEffect, useState, useMemo } from 'react';
-import Link from 'next/link';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Lightbulb, ArrowRight, CheckCircle2 } from 'lucide-react';
-import { getEnrichedLeads } from '@/lib/saved-enriched-leads-storage';
+import { useEffect, useState } from 'react';
+import type { EnrichedLead, LeadResearchReport } from '@/lib/types';
+import { enrichedLeadsStorage } from '@/lib/enriched-leads-storage';
 import { findReportForLead } from '@/lib/lead-research-storage';
-import { campaignsStorage } from '@/lib/campaigns-storage';
-import { computeEligibilityForCampaign } from '@/lib/campaign-eligibility';
-import type { EnrichedLead } from '@/lib/types';
 
-type ReadyToContactLead = {
+// (Opcional) props mínimas si las necesitas
+type NextStepsWidgetProps = {
+  limit?: number;
+};
+
+type Row = {
   id: string;
   name: string;
   company: string;
+  title?: string | null;
 };
 
-export default function NextStepsWidget() {
-  const [readyLeads, setReadyLeads] = useState<ReadyToContactLead[]>([]);
-  const [eligibleCampaignLeads, setEligibleCampaignLeads] = useState<number>(0);
-  const [mounted, setMounted] = useState(false);
+export default function NextStepsWidget({ limit = 5 }: NextStepsWidgetProps) {
+  const [rows, setRows] = useState<Row[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setMounted(true);
-    // Calcular al montar y potencialmente en un intervalo si los datos cambian a menudo.
-    const enriched = getEnrichedLeads();
-    const ready = enriched
-      .filter(lead => !!findReportForLead({ leadId: lead.id, companyDomain: lead.companyDomain, companyName: lead.companyName }))
-      .slice(0, 5) // Limitar a 5 para el widget
-      .map(lead => ({ id: lead.id, name: lead.fullName, company: lead.companyName || 'N/A' }));
-    
-    setReadyLeads(ready);
+    let alive = true;
 
-    const campaigns = campaignsStorage.get();
-    let totalEligible = 0;
-    campaigns.forEach(c => {
-      if (!c.isPaused) {
-        totalEligible += computeEligibilityForCampaign(c).length;
+    async function load() {
+      try {
+        setLoading(true);
+        setError(null);
+
+        // 🔑 Carga asíncrona desde el storage canónico
+        const enrichedMaybe = await enrichedLeadsStorage.get();
+        const enriched: EnrichedLead[] = Array.isArray(enrichedMaybe) ? enrichedMaybe : [];
+
+        const ready = enriched
+          .filter((lead) => {
+            // No mostrar leads que ya tengan reporte de investigación
+            const report = findReportForLead({
+              leadId: lead.id,
+              companyDomain: lead.companyDomain || null,
+              companyName: lead.companyName || null,
+            }) as LeadResearchReport | null;
+            return !report;
+          })
+          .slice(0, limit) // Limitar para el widget
+          .map((lead) => ({
+            id: String(lead.id || ''),
+            name: lead.fullName || lead.name || '(sin nombre)',
+            company: lead.companyName || lead.companyDomain || '(sin empresa)',
+            title: lead.title || null,
+          }));
+
+        if (!alive) return;
+        setRows(ready);
+      } catch (e: any) {
+        console.error('[NextStepsWidget] load error', e);
+        if (!alive) return;
+        setError(e?.message || 'Error cargando datos');
+      } finally {
+        if (alive) setLoading(false);
       }
-    });
-    setEligibleCampaignLeads(totalEligible);
+    }
 
-  }, []);
+    load();
+    return () => {
+      alive = false;
+    };
+  }, [limit]);
 
-  if (!mounted) return null; // Evita renderizado SSR que no puede acceder a localStorage
+  if (loading) {
+    return (
+      <div className="p-4 text-sm opacity-70">
+        Cargando próximos pasos…
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="p-4 text-sm text-red-600">
+        Error: {error}
+      </div>
+    );
+  }
+
+  if (!rows.length) {
+    return (
+      <div className="p-4 text-sm opacity-70">
+        No hay leads pendientes de investigar. ¡Buen trabajo!
+      </div>
+    );
+  }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Lightbulb className="h-5 w-5 text-primary" />
-          <span>Próximos Pasos Sugeridos</span>
-        </CardTitle>
-        <CardDescription>Acciones recomendadas para mantener el ritmo de tu prospección.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {eligibleCampaignLeads > 0 && (
-          <div className="flex items-center justify-between rounded-lg border bg-accent/50 p-3">
-            <div>
-              <p className="font-semibold text-sm">Seguimientos de Campaña</p>
-              <p className="text-xs text-muted-foreground">{eligibleCampaignLeads} lead(s) son elegibles para un seguimiento hoy.</p>
-            </div>
-            <Button size="sm" asChild>
-              <Link href="/campaigns">
-                Ver y Enviar <ArrowRight className="ml-2 h-4 w-4" />
-              </Link>
-            </Button>
-          </div>
-        )}
-
-        {readyLeads.length > 0 && (
-          <div className="space-y-2">
-             <p className="font-semibold text-sm">Leads Listos para Primer Contacto</p>
-            {readyLeads.map(lead => (
-              <div key={lead.id} className="flex items-center justify-between text-sm">
-                <p>
-                  <span className="font-medium">{lead.name}</span>
-                  <span className="text-muted-foreground"> en {lead.company}</span>
-                </p>
-                <Button variant="outline" size="sm" asChild>
-                  <Link href={`/contact/compose?id=${lead.id}`}>Contactar</Link>
-                </Button>
-              </div>
-            ))}
-             <Link href="/saved/leads/enriched" className="text-xs text-primary hover:underline flex items-center mt-2">
-              Ver todos los leads enriquecidos <ArrowRight className="ml-1 h-3 w-3" />
-            </Link>
-          </div>
-        )}
-
-        {readyLeads.length === 0 && eligibleCampaignLeads === 0 && (
-           <div className="flex flex-col items-center justify-center text-center p-6 bg-muted/30 rounded-lg">
-             <CheckCircle2 className="h-8 w-8 text-green-500 mb-2"/>
-            <p className="font-medium">¡Todo al día!</p>
-            <p className="text-sm text-muted-foreground">No hay acciones sugeridas por ahora.</p>
-          </div>
-        )}
-      </CardContent>
-    </Card>
+    <div className="p-4">
+      <h3 className="text-base font-semibold mb-2">Próximos pasos</h3>
+      <ul className="space-y-2">
+        {rows.map((r) => (
+          <li key={r.id} className="text-sm">
+            <span className="font-medium">{r.name}</span>
+            {' · '}
+            <span className="opacity-80">{r.company}</span>
+            {r.title ? <span className="opacity-60">{' · '}{r.title}</span> : null}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

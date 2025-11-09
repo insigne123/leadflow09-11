@@ -1,7 +1,10 @@
 import type { Lead } from './types';
 import { v4 as uuidv4 } from 'uuid';
+import { getAuth } from 'firebase/auth';
+import { userDataService } from './user-data-service';
+import { USER_DATA_REGISTRY } from './user-data-registry';
 
-const STORAGE_KEY = 'anton_ia_saved_leads';
+const STORAGE_KEY = USER_DATA_REGISTRY.savedLeads.lsKey;
 
 export function getSavedLeads(): Lead[] {
   if (typeof window === 'undefined') return [];
@@ -21,6 +24,8 @@ export function saveLeads(leads: Lead[]): void {
   
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(leads));
+    const u = getAuth().currentUser;
+    if (u) void userDataService.setAll<Lead>('savedLeads', leads as any);
   } catch (error) {
     console.error('Error saving leads:', error);
   }

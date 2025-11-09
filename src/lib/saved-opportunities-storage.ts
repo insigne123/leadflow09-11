@@ -1,8 +1,9 @@
 import type { JobOpportunity } from './types';
 import { getAuth } from 'firebase/auth';
 import { userDataService } from './user-data-service';
+import { USER_DATA_REGISTRY } from './user-data-registry';
 
-const KEY_OPPS = 'leadflow-saved-opportunities';
+const KEY_OPPS = USER_DATA_REGISTRY.savedOpportunities.lsKey;
 
 function getOppsLocal(): JobOpportunity[] {
   if (typeof window === 'undefined') return [];

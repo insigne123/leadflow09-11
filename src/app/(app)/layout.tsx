@@ -1,10 +1,14 @@
 'use client';
+
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/auth-context';
-import { userDataService } from '@/lib/user-data-service';
-import { auth } from '@/lib/firebase.client';
-import AppShell from '@/components/AppShell';
+import { useRouter } from 'next/navigation';
+
+// Importa shims NOMBRADOS (evita el error "is not a function")
+import {
+  migrateLocalToCloudIfNeeded,
+  syncCloudDownToLocal,
+} from '@/lib/user-data-service';
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, authReady } = useAuth();
@@ -12,46 +16,38 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
-    // 🔹 Función principal de sincronización
-    const syncUserData = async (uid: string) => {
-      try {
-        console.log(`[SYNC] Iniciando migración para UID: ${uid}`);
+    let alive = true;
 
-        // Subir datos locales si no están en la nube
-        await userDataService.migrateLocalToCloudIfNeeded();
-
-        // Descargar datos desde la nube al localStorage
-        await userDataService.syncCloudDownToLocal();
-
-        console.log('[SYNC] Sincronización completada');
-      } catch (err) {
-        console.error('[SYNC] Error en sincronización:', err);
-      } finally {
-        setHydrated(true);
+    async function boot() {
+      if (!authReady) return;
+      if (!user) {
+        // sin sesión: no bloquear, renderizamos children (rutas públicas/redirects)
+        if (alive) setHydrated(true);
+        return;
       }
-    };
-
-    if (!authReady) return;
-
-    // 🔹 Si no hay usuario autenticado, redirige al login
-    if (!user) {
-      router.replace('/login');
-      return;
+      try {
+        console.log('[layout] usuario autenticado:', user.uid);
+        // 1) Migración local → nube (solo primera vez por UID/navegador)
+        await migrateLocalToCloudIfNeeded().catch((e) =>
+          console.warn('[auth] migrate fallo:', e?.message || e),
+        );
+        // 2) Downsync nube → local (hidrata storages para UI legacy)
+        await syncCloudDownToLocal().catch((e) =>
+          console.warn('[auth] downsync fallo:', e?.message || e),
+        );
+      } finally {
+        if (alive) setHydrated(true);
+      }
     }
 
-    // 🔹 Esperar a que Firebase Auth tenga un usuario listo
-    const unsubscribe = auth.onAuthStateChanged((u) => {
-      if (u?.uid) {
-        console.log('[SYNC] Usuario autenticado:', u.uid);
-        syncUserData(u.uid);
-        unsubscribe();
-      }
-    });
+    boot();
+    return () => { alive = false; };
+  }, [authReady, user]);
 
-    return unsubscribe;
-  }, [authReady, user, router]);
+  // Hasta no hidratar, evita que la UI lea localStorage vacío
+  if (!hydrated) {
+    return <div className="p-6 text-sm opacity-70">Inicializando datos…</div>;
+  }
 
-  if (!authReady || !user || !hydrated) return null;
-
-  return <AppShell>{children}</AppShell>;
+  return <>{children}</>;
 }

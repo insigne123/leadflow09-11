@@ -2,8 +2,11 @@
 // Almacén local para contactos enriquecidos provenientes de Oportunidades.
 
 import type { EnrichedOppLead } from './types';
+import { getAuth } from 'firebase/auth';
+import { userDataService } from './user-data-service';
+import { USER_DATA_REGISTRY } from './user-data-registry';
 
-const KEY = 'anton.saved.enriched.opps.v1';
+const KEY = USER_DATA_REGISTRY.enrichedOpportunities.lsKey;
 
 function load(): EnrichedOppLead[] {
   if (typeof window === 'undefined') return [];
@@ -20,6 +23,8 @@ function save(list: EnrichedOppLead[]) {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(KEY, JSON.stringify(list));
+    const u = getAuth().currentUser;
+    if (u) void userDataService.setAll<EnrichedOppLead>('enrichedOpportunities', list as any);
   } catch (e) {
     console.warn('[saved-enriched-opps] save failed', (e as any)?.message);
   }
