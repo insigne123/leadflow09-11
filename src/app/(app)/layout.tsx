@@ -1,33 +1,57 @@
 'use client';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/auth-context';
-import { SidebarProvider, SidebarInset } from '@/components/ui/sidebar';
-import { AppSidebar } from '@/components/app-sidebar';
-import ThemeToggle from '@/components/theme-toggle';
+import { userDataService } from '@/lib/user-data-service';
+import { auth } from '@/lib/firebase.client';
+import AppShell from '@/components/AppShell';
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, authReady } = useAuth();
   const router = useRouter();
+  const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
-    if (!authReady) return;          // espera al estado de auth
-    if (!user) router.replace('/login');
+    // 🔹 Función principal de sincronización
+    const syncUserData = async (uid: string) => {
+      try {
+        console.log(`[SYNC] Iniciando migración para UID: ${uid}`);
+
+        // Subir datos locales si no están en la nube
+        await userDataService.migrateLocalToCloudIfNeeded();
+
+        // Descargar datos desde la nube al localStorage
+        await userDataService.syncCloudDownToLocal();
+
+        console.log('[SYNC] Sincronización completada');
+      } catch (err) {
+        console.error('[SYNC] Error en sincronización:', err);
+      } finally {
+        setHydrated(true);
+      }
+    };
+
+    if (!authReady) return;
+
+    // 🔹 Si no hay usuario autenticado, redirige al login
+    if (!user) {
+      router.replace('/login');
+      return;
+    }
+
+    // 🔹 Esperar a que Firebase Auth tenga un usuario listo
+    const unsubscribe = auth.onAuthStateChanged((u) => {
+      if (u?.uid) {
+        console.log('[SYNC] Usuario autenticado:', u.uid);
+        syncUserData(u.uid);
+        unsubscribe();
+      }
+    });
+
+    return unsubscribe;
   }, [authReady, user, router]);
 
-  if (!authReady || !user) {
-    return <div className="p-8 text-sm text-muted-foreground">Cargando…</div>;
-  }
+  if (!authReady || !user || !hydrated) return null;
 
-  return (
-    <SidebarProvider>
-      <AppSidebar />
-      <SidebarInset>
-        <div className="sticky top-0 z-10 hidden h-14 items-center justify-end border-b bg-background/80 px-6 backdrop-blur-sm md:flex">
-          <ThemeToggle />
-        </div>
-        <main className="flex-1 px-4 py-4 md:px-8 md:py-8">{children}</main>
-      </SidebarInset>
-    </SidebarProvider>
-  );
+  return <AppShell>{children}</AppShell>;
 }

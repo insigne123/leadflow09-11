@@ -7,8 +7,17 @@ import {
   EmailChannel,
   SignatureConfig,
 } from '@/lib/email-signature-storage';
-import { getFirebaseStorage, ensureSignedInAnonymously } from '@/lib/firebase-client';
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { auth } from '@/lib/firebase.client';
+import { signInAnonymously } from 'firebase/auth';
+
+
+async function ensureSignedInAnonymously() {
+    if (auth.currentUser) return auth.currentUser.uid;
+    const cred = await signInAnonymously(auth);
+    return cred.user.uid;
+}
+
 
 type Props = { channel: EmailChannel };
 
@@ -141,7 +150,7 @@ export default function SignatureManager({ channel }: Props) {
     try {
       setUploading(true);
       setUploadMsg('Subiendo…');
-      const storage = getFirebaseStorage();
+      const storage = getStorage();
       const ext = file.type === 'image/png' ? 'png' : 'jpg';
       // 🔐 Subir a la carpeta del usuario autenticado (Anonymous OK)
       const uid = await ensureSignedInAnonymously();

@@ -1,4 +1,8 @@
 {
-    "apphosting": {}
-  }
-  
+  "projects": { "default": "leadflowai-3yjcy" },
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "apphosting": {}
+}

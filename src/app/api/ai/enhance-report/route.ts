@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { enhanceCompanyReport } from '@/ai/flows/enhance-company-report';
-
 
 export async function POST(req: NextRequest) {
+  const { enhanceCompanyReport } = await import('@/ai/flows/enhance-company-report');
   try {
     const { rawReport, normalizedReport, companyProfile, lead } = await req.json();
 

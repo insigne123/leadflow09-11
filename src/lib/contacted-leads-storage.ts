@@ -1,19 +1,14 @@
 // src/lib/contacted-leads-storage.ts
 import type { ContactedLead } from './types';
-// TODO (migración): cuando los componentes usen user-data-service (async),
-// podemos delegar aquí. Por ahora, no rompemos la UI.
+import { getAuth } from 'firebase/auth';
+import { userDataService } from './user-data-service';
 
 const KEY = 'leadflow-contacted-leads';
 
 function sanitize(items: any[]): ContactedLead[] {
   return (items || []).map((x) => {
-    // convertir opened -> sent (compatibilidad con versiones previas)
     const status = x.status === 'opened' ? 'sent' : x.status;
-
-    // quitar campos de tracking antiguos si existían
     const { readReceiptRequested, trackingToken, ...rest } = x || {};
-
-    // Asegurar nuevos campos opcionales sin romper nada
     return {
       openedAt: x.openedAt || undefined,
       deliveredAt: x.deliveredAt || undefined,
@@ -25,68 +20,98 @@ function sanitize(items: any[]): ContactedLead[] {
   });
 }
 
+function readLocal(): ContactedLead[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return sanitize(parsed);
+  } catch {
+    return [];
+  }
+}
+
+function writeLocal(items: ContactedLead[]) {
+  if (typeof window === 'undefined') return;
+  localStorage.setItem(KEY, JSON.stringify(items));
+}
+
+async function writeCloudMirror(items: ContactedLead[]) {
+  const u = getAuth().currentUser;
+  if (!u) return;
+  // usamos setAll para upsertear TODO en la colección del usuario
+  await userDataService.setAll<ContactedLead>('contactedLeads', items as any);
+}
+
 export const contactedLeadsStorage = {
-    get(): ContactedLead[] {
-        if (typeof window === 'undefined') return [];
-        try {
-          const raw = localStorage.getItem(KEY);
-          const parsed = raw ? JSON.parse(raw) : [];
-          return sanitize(parsed);
-        } catch (e:any) {
-          console.warn('[contacted-leads] fallback localStorage en uso', e?.message);
-          return [];
-        }
-      },
+  get(): ContactedLead[] {
+    // Lectura síncrona desde cache local (la hidratación desde Cloud se hace al iniciar sesión)
+    return readLocal();
+  },
+
   findByLeadId(leadId: string): ContactedLead | null {
-    const all = this.get();
+    const all = readLocal();
     const id = (leadId || '').trim().toLowerCase();
     return all.find(x => (x.leadId || '').toLowerCase() === id) || null;
   },
+
   set(items: ContactedLead[]) {
-    if (typeof window === 'undefined') return;
-    localStorage.setItem(KEY, JSON.stringify(items));
+    // Escribimos local y, si hay sesión, espejamos en Cloud (async fire and forget)
+    writeLocal(items);
+    void writeCloudMirror(items);
   },
+
   add(item: ContactedLead) {
-    const all = this.get();
+    const all = readLocal();
     const k = (v: ContactedLead) => (v.messageId || `${v.email}|${v.subject}|${v.sentAt}`).toLowerCase();
     const seen = new Set(all.map(k));
     if (!seen.has(k(item))) {
       all.unshift({ ...item, followUpCount: 0, lastStepIdx: -1 });
-      this.set(all);
+      writeLocal(all);
+      void writeCloudMirror(all);
     }
   },
+
   upsertByThreadId(threadId: string, patch: Partial<ContactedLead>) {
-    const all = this.get();
+    const all = readLocal();
     const i = all.findIndex(x => x.threadId === threadId);
     if (i >= 0) {
       all[i] = { ...all[i], ...patch, lastUpdateAt: new Date().toISOString() };
-      this.set(all);
+      writeLocal(all);
+      void writeCloudMirror(all);
     }
   },
+
   upsertByMessageId(messageId: string, patch: Partial<ContactedLead>) {
-    const all = this.get();
+    const all = readLocal();
     const i = all.findIndex(x => x.messageId === messageId);
     if (i >= 0) {
       all[i] = { ...all[i], ...patch, lastUpdateAt: new Date().toISOString() };
-      this.set(all);
+      writeLocal(all);
+      void writeCloudMirror(all);
     }
   },
+
   updateStatusByConversationId(conversationId: string, patch: Partial<ContactedLead>) {
-    const all = this.get();
+    const all = readLocal();
     const i = all.findIndex(x => x.conversationId === conversationId);
     if (i >= 0) {
       all[i] = { ...all[i], ...patch, lastUpdateAt: new Date().toISOString() };
-      this.set(all);
+      writeLocal(all);
+      void writeCloudMirror(all);
     }
   },
+
   updateStatusByThreadId(threadId: string, patch: Partial<ContactedLead>) {
-    const all = this.get();
+    const all = readLocal();
     const i = all.findIndex(x => x.threadId === threadId);
     if (i >= 0) {
       all[i] = { ...all[i], ...patch, lastUpdateAt: new Date().toISOString() };
-      this.set(all);
+      writeLocal(all);
+      void writeCloudMirror(all);
     }
   },
+
   markRepliedByConversationId(conversationId: string, replySnippet?: string) {
     this.updateStatusByConversationId(conversationId, {
       status: 'replied',
@@ -94,6 +119,7 @@ export const contactedLeadsStorage = {
       repliedAt: new Date().toISOString(),
     });
   },
+
   markRepliedByThreadId(threadId: string, replySnippet?: string) {
     this.updateStatusByThreadId(threadId, {
       status: 'replied',
@@ -101,26 +127,23 @@ export const contactedLeadsStorage = {
       repliedAt: new Date().toISOString(),
     });
   },
-  /** Marca acuses (lectura/entrega) por conversationId. Idempotente. */
+
   markReceiptsByConversationId(conversationId: string, patch: {
-    openedAt?: string;
-    deliveredAt?: string;
-    readReceiptMessageId?: string;
-    deliveryReceiptMessageId?: string;
+    openedAt?: string; deliveredAt?: string;
+    readReceiptMessageId?: string; deliveryReceiptMessageId?: string;
   }) {
     this.updateStatusByConversationId(conversationId, { ...patch });
   },
-  /** Marca acuses por threadId (Gmail). */
+
   markReceiptsByThreadId(threadId: string, patch: {
-    openedAt?: string;
-    deliveredAt?: string;
-    readReceiptMessageId?: string;
-    deliveryReceiptMessageId?: string;
+    openedAt?: string; deliveredAt?: string;
+    readReceiptMessageId?: string; deliveryReceiptMessageId?: string;
   }) {
     this.updateStatusByThreadId(threadId, { ...patch });
   },
+
   bumpFollowupByConversationId(conversationId: string, stepIdx: number) {
-    const all = this.get();
+    const all = readLocal();
     const i = all.findIndex(x => x.conversationId === conversationId);
     if (i >= 0) {
       const it = all[i];
@@ -131,11 +154,13 @@ export const contactedLeadsStorage = {
         lastStepIdx: stepIdx,
         lastUpdateAt: new Date().toISOString(),
       };
-      this.set(all);
+      writeLocal(all);
+      void writeCloudMirror(all);
     }
   },
+
   bumpFollowupByThreadId(threadId: string, stepIdx: number) {
-    const all = this.get();
+    const all = readLocal();
     const i = all.findIndex(x => x.threadId === threadId);
     if (i >= 0) {
       const it = all[i];
@@ -146,11 +171,13 @@ export const contactedLeadsStorage = {
         lastStepIdx: stepIdx,
         lastUpdateAt: new Date().toISOString(),
       };
-      this.set(all);
+      writeLocal(all);
+      void writeCloudMirror(all);
     }
   },
+
   isContacted(email?: string, leadId?: string): boolean {
-    const all = this.get();
+    const all = readLocal();
     const e = (email || '').trim().toLowerCase();
     const id = (leadId || '').trim().toLowerCase();
     return all.some(x =>
@@ -158,11 +185,17 @@ export const contactedLeadsStorage = {
       (x.leadId && x.leadId.toLowerCase() === id && !!id)
     );
   },
-  /** Elimina elementos que cumplan la condición. Devuelve cantidad eliminada. */
+
   removeWhere(pred: (x: ContactedLead) => boolean): number {
-    const all = this.get();
+    const all = readLocal();
     const next = all.filter(x => !pred(x));
-    this.set(next);
+    writeLocal(next);
+    void writeCloudMirror(next);
     return all.length - next.length;
+  },
+  
+  // --- alias para compatibilidad con UI antigua ---
+  getContactedLeads() {
+    return this.get();
   },
 };

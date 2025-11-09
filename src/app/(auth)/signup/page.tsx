@@ -1,37 +1,67 @@
 'use client';
+
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { createUserWithEmailAndPassword } from 'firebase/auth';
-import { auth } from '@/lib/firebase-client';
+import Link from 'next/link';
+import { useAuth } from '@/contexts/auth-context';
 
 export default function SignupPage() {
-  const r = useRouter();
+  const { signUpEmail } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [err, setErr] = useState<string|null>(null);
   const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
 
-  async function handleSignup(e: React.FormEvent) {
+  async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setLoading(true); setErr(null);
+    setErr(null);
+    setLoading(true);
     try {
-      await createUserWithEmailAndPassword(auth, email.trim(), password);
-      r.replace('/dashboard');
-    } catch (e:any) {
-      setErr(e.message || 'Error al crear cuenta');
-    } finally { setLoading(false); }
+      await signUpEmail(email, password);
+      // AuthLayout redirige a /dashboard cuando detecta sesión
+    } catch (e: any) {
+      setErr(e?.message ?? 'Error al crear la cuenta');
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
-    <div className="w-full max-w-sm">
-      <h1 className="text-2xl font-semibold mb-4">Crear cuenta</h1>
-      <form onSubmit={handleSignup} className="space-y-3">
-        <input className="w-full border rounded p-2" placeholder="Email" type="email" value={email} onChange={e=>setEmail(e.target.value)} />
-        <input className="w-full border rounded p-2" placeholder="Contraseña" type="password" value={password} onChange={e=>setPassword(e.target.value)} />
-        {err && <p className="text-red-500 text-sm">{err}</p>}
-        <button disabled={loading} className="w-full rounded bg-black text-white py-2">{loading?'Creando…':'Crear cuenta'}</button>
+    <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow">
+      <h1 className="text-2xl font-semibold mb-6 text-center">Crear cuenta</h1>
+      <form onSubmit={onSubmit} className="space-y-4">
+        <input
+          type="email"
+          placeholder="tu@email.com"
+          className="w-full rounded-md border bg-background px-3 py-2 outline-none"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          required
+        />
+        <input
+          type="password"
+          placeholder="Contraseña (mín. 6 caracteres)"
+          className="w-full rounded-md border bg-background px-3 py-2 outline-none"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          minLength={6}
+          required
+        />
+        {err && <p className="text-red-400 text-sm">{err}</p>}
+        <button
+          type="submit"
+          disabled={loading}
+          className="w-full rounded-md bg-primary px-3 py-2 text-primary-foreground disabled:opacity-60"
+        >
+          {loading ? 'Creando…' : 'Crear cuenta'}
+        </button>
       </form>
-      <p className="mt-3 text-sm">¿Ya tienes cuenta? <a className="underline" href="/login">Entrar</a></p>
+
+      <p className="mt-4 text-center text-sm">
+        ¿Ya tienes cuenta?{' '}
+        <Link className="text-primary underline" href="/login">
+          Inicia sesión
+        </Link>
+      </p>
     </div>
   );
 }
